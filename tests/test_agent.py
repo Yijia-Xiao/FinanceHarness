@@ -27,7 +27,10 @@ from tests.support import (
 CORE_TOOLS = {
     "search",
     "visit",
+    "find_in_page",
     "compose_citations",
+    "sec_filing_search",
+    "sec_reported_financials",
     "calc",
     "update_plan",
     "load_tool",
@@ -161,7 +164,9 @@ def test_run_stops_at_the_round_limit(tmp_path):
 
     assert trajectory["termination"] == "max_rounds"
     assert trajectory["rounds"] == 2
-    assert len(client.requests) == 2
+    # the two rounds, then one no-tools turn asking for the answer; its reply
+    # here is a tool call, which is not an answer
+    assert len(client.requests) == 3
     assert trajectory["prediction"] == ""
 
 
