@@ -267,7 +267,7 @@ def build_find_spec(cache, *, fetcher=None):
     shown: dict[str, set[int]] = {}  # url -> line indexes already returned this run
 
     async def handler(req):
-        url = req.url.strip()
+        url, url_note = cache.resolve_url(req.url)
         if cache.has_content(url):
             text = cache.get_content(url) or ""
         else:
@@ -310,7 +310,11 @@ def build_find_spec(cache, *, fetcher=None):
         return ToolResponse(
             markdown="\n".join(parts),
             structured={"url": url, "citation_index": idx, "passages": len(passages)},
-            meta={"passages": len(passages), "lines": n_lines},
+            meta={
+                "passages": len(passages),
+                "lines": n_lines,
+                **({"clear_intent_repairs": [url_note]} if url_note else {}),
+            },
         )
 
     return ToolSpec(

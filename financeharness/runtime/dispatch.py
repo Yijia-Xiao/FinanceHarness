@@ -14,7 +14,11 @@ import time
 
 from pydantic import ValidationError
 
-from financeharness.runtime.arg_coercion import coerce_stringified_json, coerce_wrapped_ref
+from financeharness.runtime.arg_coercion import (
+    coerce_stringified_json,
+    coerce_wrapped_ref,
+    repair_args,
+)
 from financeharness.runtime.chaining import format_chain_errors, resolve_references
 from financeharness.runtime.jsonutil import json_safe, loads_strict
 from financeharness.runtime.tool_events import tool_event_scope
@@ -159,11 +163,36 @@ async def dispatch(
             "argument_error",
         )
 
-    # 3. Schema validation.
+    # 3. Schema validation. Argument shapes whose intent is clear (a list written
+    #    as text, an impossible month-end date, a number past the field's limit)
+    #    are repaired when that changes the validated call; the repairs used are
+    #    recorded in the result's meta.
+    schema = spec.request_schema
+    validated = first_err = None
     try:
-        validated = spec.request_schema.model_validate(resolved)
+        validated = schema.model_validate(resolved)
     except ValidationError as err:
-        return _error_result(name, args, _format_validation_error(err), "schema_validation")
+        first_err = err
+    repairs = []
+    list_fields = frozenset(
+        str(e["loc"][0])
+        for e in (first_err.errors() if first_err is not None else [])
+        if e.get("type") == "list_type" and e.get("loc")
+    )
+    repaired, notes = repair_args(resolved, schema, wrap_single=list_fields)
+    if notes:
+        try:
+            candidate = schema.model_validate(repaired)
+        except ValidationError:
+            candidate = None
+        except Exception:  # noqa: BLE001 — a validator choking on a repair keeps the original
+            candidate = None
+        if candidate is not None and (
+            validated is None or candidate.model_dump() != validated.model_dump()
+        ):
+            validated, repairs = candidate, notes
+    if validated is None:
+        return _error_result(name, args, _format_validation_error(first_err), "schema_validation")
 
     # 4. Handler execution (the handler owns provider-specific retry; the
     #    dispatcher is the never-raise backstop).
@@ -178,6 +207,7 @@ async def dispatch(
             f"tool handler returned an invalid response: {err}",
             "handler_response_invalid",
             elapsed_ms=int((time.time() - t0) * 1000),
+            **({"arg_repairs": repairs} if repairs else {}),
         )
     except ToolError as err:  # expected, actionable failure → clean message, no prefix
         return _error_result(
@@ -186,6 +216,7 @@ async def dispatch(
             str(err),
             "tool_error",
             elapsed_ms=int((time.time() - t0) * 1000),
+            **({"arg_repairs": repairs} if repairs else {}),
         )
     except Exception as err:  # noqa: BLE001 (never-raise: surface to the model)
         return _error_result(
@@ -195,6 +226,7 @@ async def dispatch(
             "handler_exception",
             exception=type(err).__name__,
             elapsed_ms=int((time.time() - t0) * 1000),
+            **({"arg_repairs": repairs} if repairs else {}),
         )
 
     # The payload goes into the trajectory, to later calls and to API clients.
@@ -211,6 +243,8 @@ async def dispatch(
         )
 
     meta.setdefault("elapsed_ms", int((time.time() - t0) * 1000))
+    if repairs:
+        meta["arg_repairs"] = list(meta.get("arg_repairs", [])) + repairs
 
     # Record this call's structured payload so later calls can chain to it.
     if session_state is not None and call_id:

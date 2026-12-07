@@ -17,9 +17,11 @@ from __future__ import annotations
 import asyncio
 import datetime
 import re
+from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
+from financeharness.runtime.arg_coercion import CLAMP_TO_BOUNDS
 from financeharness.runtime.tool_registry import ToolError, ToolResponse, ToolSpec
 from financeharness.tools.research import filings
 from financeharness.tools.research.find import find_passages
@@ -75,7 +77,7 @@ class EarningsReleasesRequest(BaseModel):
     end_date: str | None = Field(
         None, description="Latest filing date, YYYY-MM-DD (default: today)."
     )
-    max_passages: int = Field(
+    max_passages: Annotated[int, CLAMP_TO_BOUNDS] = Field(
         _DEFAULT_PASSAGES, ge=1, le=6, description="Passages per release (default 3)."
     )
 

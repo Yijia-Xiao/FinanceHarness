@@ -62,6 +62,19 @@ _SYNONYMS = {
         "ProfitLossAttributableToOwnersOfParent",
     ],
     "operating income": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "ebitda": [
+        "OperatingIncomeLoss",
+        "DepreciationDepletionAndAmortization",
+        "DepreciationAndAmortization",
+        "DepreciationAmortizationAndAccretionNet",
+    ],
+    "ebit": ["OperatingIncomeLoss", "ProfitLossFromOperatingActivities"],
+    "ebitdar": [
+        "OperatingIncomeLoss",
+        "DepreciationDepletionAndAmortization",
+        "OperatingLeaseCost",
+        "DepreciationAndAmortization",
+    ],
     "gross profit": ["GrossProfit"],
     "cost of revenue": [
         "CostOfRevenue",
@@ -164,6 +177,20 @@ _SYNONYMS = {
     "current assets": ["AssetsCurrent"],
     "current liabilities": ["LiabilitiesCurrent"],
     "property and equipment": ["PropertyPlantAndEquipmentNet"],
+}
+
+# Measures companies do not report as a GAAP line item: built from the items above.
+_BUILT_FROM = {
+    "ebitda": (
+        "EBITDA is not a reported line item. GAAP EBITDA = operating income +"
+        " depreciation and amortization (D&A from the cash-flow statement), or net"
+        " income + interest + income taxes + D&A. Components:"
+    ),
+    "ebit": "EBIT is not a reported line item; operating income is the usual GAAP measure:",
+    "ebitdar": (
+        "EBITDAR is not a reported line item: EBITDA (operating income + D&A) plus"
+        " rent (operating lease cost). Components:"
+    ),
 }
 
 _DESCRIPTION = (
@@ -733,7 +760,8 @@ async def _handler(req):
             if rows:
                 blocks.append(_render_concept(tax, tag, label, rows, cik))
         if blocks:
-            parts.append(f"\n### {item}\n" + "\n\n".join(blocks))
+            note = _BUILT_FROM.get(item.lower().strip(), "")
+            parts.append(f"\n### {item}\n" + (note + "\n" if note else "") + "\n\n".join(blocks))
             shown += len(blocks)
         else:
             unmatched.append(item)

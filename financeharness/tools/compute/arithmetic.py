@@ -141,6 +141,11 @@ class CalcRequest(BaseModel):
 
 
 async def _handler(req):
+    # '^' is never XOR in a finance calculation: models write it for a power.
+    meta = {}
+    if "^" in req.expression:
+        req = req.model_copy(update={"expression": req.expression.replace("^", "**")})
+        meta["arg_repairs"] = ["expression: ^ read as **"]
     result = safe_eval(req.expression)
     # tidy float display without lying about precision
     try:
@@ -151,7 +156,7 @@ async def _handler(req):
     return ToolResponse(
         markdown=f"`{req.expression}` = **{shown}**",
         structured={"expression": req.expression, "result": result},
-        meta={},
+        meta=meta,
     )
 
 

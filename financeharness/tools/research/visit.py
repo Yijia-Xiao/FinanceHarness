@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from financeharness.runtime.config import load_runtime_config
 from financeharness.runtime.tool_events import emit_tool_event, emit_tool_progress
-from financeharness.runtime.tool_registry import ToolResponse, ToolSpec
+from financeharness.runtime.tool_registry import ToolError, ToolResponse, ToolSpec
 from financeharness.tools.research.visit_fetch import (
     SEC_DOCUMENTS_HEADING,
     fetch_notes,
@@ -181,7 +181,23 @@ def build_visit_spec(
     async def handler(req):
         pages: list[dict] = []
         total = len(req.urls)
-        for i, url in enumerate(req.urls):
+        url_notes: list[str] = []
+        for i, raw_url in enumerate(req.urls):
+            try:
+                url, note = cache.resolve_url(raw_url)
+            except ToolError as err:
+                pages.append(
+                    {
+                        "url": str(raw_url),
+                        "accessible": False,
+                        "citation_index": None,
+                        "summary": "",
+                        "error": str(err),
+                    }
+                )
+                continue
+            if note:
+                url_notes.append(note)
             tag = f"({i + 1}/{total}) " if total > 1 else ""
             short = url.split("://")[-1][:42]
             if cache.has_content(url):
@@ -255,7 +271,11 @@ def build_visit_spec(
         return ToolResponse(
             markdown=_render(pages) or "No pages could be read.",
             structured={"pages": pages, "cited": cited},
-            meta={"visited": len(pages), "cited": cited},
+            meta={
+                "visited": len(pages),
+                "cited": cited,
+                **({"clear_intent_repairs": url_notes} if url_notes else {}),
+            },
         )
 
     return ToolSpec(

@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import datetime
 import re
+from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
+from financeharness.runtime.arg_coercion import CLAMP_TO_BOUNDS
 from financeharness.runtime.as_of import run_question, run_question_as_of
 from financeharness.runtime.retry import RetryableError, is_default_retryable, with_retry
 from financeharness.runtime.tool_registry import ToolError, ToolResponse, ToolSpec
@@ -76,7 +78,9 @@ class SecFilingSearchRequest(BaseModel):
     )
     start_date: str | None = Field(None, description="Earliest filing date, YYYY-MM-DD.")
     end_date: str | None = Field(None, description="Latest filing date, YYYY-MM-DD.")
-    page: int = Field(1, ge=1, description="Page of results, 100 documents a page (default 1).")
+    page: Annotated[int, CLAMP_TO_BOUNDS] = Field(
+        1, ge=1, description="Page of results, 100 documents a page (default 1)."
+    )
 
     @field_validator("form_types", "tickers", "ciks", mode="before")
     @classmethod
@@ -126,13 +130,25 @@ async def _ticker_cik(ticker, period=None):
     return res.ciks[0], res.note
 
 
+def _clean_query(q):
+    """``q`` without a free-standing "&" outside quoted phrases.
+
+    The full-text search matches nothing for one ("Smith & Jones" finds no filing,
+    "Smith Jones" and '"Smith & Jones"' do), while "&" inside a word (SG&A) works.
+    """
+    parts = re.split(r'("[^"]*")', q)
+    for i in range(0, len(parts), 2):  # even parts are outside quotes
+        parts[i] = re.sub(r"(?:(?<=\s)|^)&+(?=\s|$)", " ", parts[i])
+    return re.sub(r"[ \t]{2,}", " ", "".join(parts)).strip()
+
+
 def _params(req, ticker_ciks=()):
     """The efts query string for ``req``, with the CIKs its tickers resolved to."""
     if not (req.query and req.query.strip()) and not req.ciks and not ticker_ciks:
         raise ToolError("give a query (e.g. the company name), tickers, or ciks")
     params = {"from": str((req.page - 1) * _PAGE_SIZE)}
     if req.query and req.query.strip():
-        params["q"] = req.query.strip()
+        params["q"] = _clean_query(req.query.strip()) or req.query.strip()
     if req.form_types:
         params["forms"] = ",".join(f.strip().upper() for f in req.form_types)
     if req.ciks or ticker_ciks:
@@ -389,6 +405,15 @@ async def _handler(req):
             "relaxed": relaxed,
             **({"newer_annual_reports": newer} if newer else {}),
             **({"ticker_resolution": identity_notes} if identity_notes else {}),
+            **(
+                {
+                    "clear_intent_repairs": [
+                        'query: free-standing "&" dropped (the search matches nothing with it)'
+                    ]
+                }
+                if req.query and _clean_query(req.query.strip()) not in ("", req.query.strip())
+                else {}
+            ),
         },
     )
 
