@@ -20,6 +20,7 @@ from typing import Any
 from financeharness.providers import provider_for
 from financeharness.providers.base import ToolCall
 from financeharness.runtime import recovery
+from financeharness.runtime.as_of import as_of_note
 from financeharness.runtime.config import load_runtime_config
 from financeharness.runtime.context_budget import over_budget
 from financeharness.runtime.dispatch import dispatch_json_args
@@ -36,8 +37,10 @@ from financeharness.runtime.input_check import (
 from financeharness.runtime.jsonutil import loads_strict
 from financeharness.runtime.prompts import (
     EMPTY_REPLY_PROMPT,
+    FINAL_ANSWER_PROMPT,
     GROUNDING_REVIEW_PROMPT,
     PROMPT_VARIANTS,
+    THINKING_CUTOFF_PROMPT,
     build_system_prompt,
 )
 from financeharness.runtime.skill_registry import SkillSessionState
@@ -116,6 +119,9 @@ def _with_run_unique_ids(tool_calls, used):
         used.add(call_id)
         out.append(ToolCall(call_id, tc.name, tc.arguments, tc.extra))
     return out
+
+
+_MAX_THINKING_NUDGES = 2  # nudges after a reasoning-only cutoff, before escalating
 
 
 _KEPT_DRAFT = object()
@@ -239,7 +245,7 @@ class Agent:
 
         max_tokens = cfg.generation.max_tokens
         work = messages
-        transient = regen = escalations = 0
+        transient = regen = escalations = nudges = 0
 
         while True:
             if cfg.recovery.proactive_compaction and over_budget(
@@ -291,6 +297,21 @@ class Agent:
                     continue
                 raise give_up(err) from err  # FATAL
 
+            if (
+                response.finish_reason == "length"
+                and not (response.content or "").strip()
+                and not response.tool_calls
+                and nudges < _MAX_THINKING_NUDGES
+            ):
+                # All reasoning, no action: a bigger budget mostly buys longer
+                # deliberation. Ask for one concrete step at the same budget first.
+                nudges += 1
+                nudge = {"role": "user", "content": THINKING_CUTOFF_PROMPT}
+                if work is not messages:
+                    work = work + [nudge]
+                messages.append(nudge)
+                emit("thinking_cutoff", {"nudge": nudges})
+                continue
             if response.finish_reason == "length":
                 nxt = recovery.escalate_max_tokens(
                     max_tokens,
@@ -320,6 +341,21 @@ class Agent:
             except TypeError:  # a provider whose generate() has no tool_choice
                 pass
         return await self.provider.generate(work, tools=None, max_tokens=max_tokens)
+
+    async def _final_answer(self, messages, tools=None):
+        """One no-tools turn asking for the answer from the research so far."""
+        work = messages + [{"role": "user", "content": FINAL_ANSWER_PROMPT}]
+        try:
+            response = await asyncio.wait_for(
+                self._generate_text(work, tools),
+                self.config.limits.per_call_timeout_s,
+            )
+        except Exception:  # noqa: BLE001 (best-effort backstop)
+            return ""
+        text = _text_only(response)
+        if text:
+            messages.extend([work[-1], {"role": "assistant", "content": text}])
+        return text
 
     async def _redecode(self, messages, work, draft=None, tools=None):
         """Re-decode ``work`` in one no-tools backbone pass.
@@ -399,6 +435,10 @@ class Agent:
         system_prompt = self._system_prompt_override or build_system_prompt(
             registry, skill_registry=self.skill_registry, base=self._prompt_base
         )
+        if not self._system_prompt_override:
+            note = as_of_note(question)
+            if note:
+                system_prompt += "\n\n" + note
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             *(history or []),
@@ -608,6 +648,15 @@ class Agent:
             # Out of rounds or time while answering a check: the draft stands.
             prediction, termination, error = pending_draft, "answer", None
             emit("answer", {"content": prediction})
+
+        if not prediction.strip() and tool_log and termination != "answer":
+            # Out of rounds, time or output budget, or after a failed model call,
+            # with nothing written: one last no-tools turn (up to per_call_timeout_s)
+            # for the best answer the research supports.
+            final = await self._final_answer(messages, session_state.visible_schemas(registry))
+            if final:
+                prediction, termination, error = final, "answer", None
+                emit("answer", {"content": prediction})
 
         return self._build_result(
             question=question,

@@ -239,6 +239,18 @@ Your last reply was empty. Continue the research with tool calls, or write your 
 final answer."""
 
 
+THINKING_CUTOFF_PROMPT = """\
+Your last turn ran out of room while still thinking, before any action. Don't work \
+the whole problem out in your head. Take the next single step now: one tool call — \
+`calc` for any arithmetic (one expression per step is fine), a data or filing tool \
+for a missing figure — or, if you already have what you need, write the answer."""
+
+FINAL_ANSWER_PROMPT = """\
+The research has to stop here. Write your final answer now from what you have \
+already found: answer every part of the question you can, show the figures and \
+calculations you have, and say plainly which parts remain unverified."""
+
+
 CHAINING_PROMPT_BLOCK = """\
 ## Tool-result chaining
 
