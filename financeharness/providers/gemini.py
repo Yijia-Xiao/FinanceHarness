@@ -135,7 +135,10 @@ class GeminiProvider(Provider):
         tools=None,
         max_tokens=None,
         on_delta=None,
+        tool_choice=None,
     ):
+        if tool_choice == "none":
+            tools = None  # no prefix-cache to share here; just ask for text
         cl = self.client or _build_client(self.profile)
         system, contents = _to_contents(messages)
         g = self.profile.generation
