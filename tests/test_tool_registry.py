@@ -122,6 +122,7 @@ def test_product_registry_keeps_data_and_compute_tools_deferred(product_registry
         "find_in_page",
         "compose_citations",
         "sec_filing_search",
+        "sec_reported_financials",
         "calc",
         "update_plan",
     }

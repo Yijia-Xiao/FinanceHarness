@@ -30,6 +30,7 @@ CORE_TOOLS = {
     "find_in_page",
     "compose_citations",
     "sec_filing_search",
+    "sec_reported_financials",
     "calc",
     "update_plan",
     "load_tool",

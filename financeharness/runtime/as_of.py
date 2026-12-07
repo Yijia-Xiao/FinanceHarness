@@ -18,6 +18,8 @@ __all__ = [
     "set_run_question",
     "run_question",
     "run_question_as_of",
+    "question_day_dates",
+    "run_question_day_dates",
 ]
 
 _MONTHS = (
@@ -124,3 +126,22 @@ def run_question_as_of():
     when the question names no date or fiscal period."""
     question = _RUN_QUESTION.get()
     return question_as_of(question) if question else None
+
+
+def question_day_dates(question):
+    """Every full calendar date (day, month and year) the question names, e.g.
+    a fiscal year's end date; month-only mentions are left out."""
+    found = []
+    for m, d, y in _NUMERIC.findall(question):
+        found.append(_safe(_year(y), int(m), int(d)))
+    for y, m, d in _ISO.findall(question):
+        found.append(_safe(int(y), int(m), int(d)))
+    for mo in _MONTH_DAY_YEAR.finditer(question):
+        found.append(_safe(int(mo.group(3)), _MONTHS[mo.group(1).lower()], int(mo.group(2))))
+    return {d for d in found if d and 1990 <= d.year <= 2100}
+
+
+def run_question_day_dates():
+    """``question_day_dates`` for the current run's question (empty outside a run)."""
+    question = _RUN_QUESTION.get()
+    return question_day_dates(question) if question else set()
