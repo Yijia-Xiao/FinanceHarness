@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator
 
 from financeharness.paths import config_file, read_json_object, reason_of, warn_once
 
@@ -101,6 +101,18 @@ class FetchConfig(_Section):
         return v
 
 
+class ChecksConfig(_Section):
+    """Checks on a draft answer before it is final. Both are off by default."""
+
+    # Send back, once, the percentages and multiples in the draft that match no
+    # number the run has (the question, tool results, calc results).
+    figure_check: bool = False
+    # Ask, once, when the question qualifies an input (an exclusion, a restated
+    # or first-reported basis, a named statement, a point in a guidance range),
+    # for each input to be shown to meet the qualifier.
+    input_check: bool = False
+
+
 class RuntimeConfig(_Section):
     """All runtime configuration sections after defaults/file/env merging."""
 
@@ -110,10 +122,19 @@ class RuntimeConfig(_Section):
     recovery: RecoveryConfig = RecoveryConfig()
     reader: ReaderConfig = ReaderConfig()
     fetch: FetchConfig = FetchConfig()
+    checks: ChecksConfig = ChecksConfig()
 
 
 def _sec_user_agent(raw):
     return FetchConfig(sec_user_agent=raw).sec_user_agent
+
+
+_BOOL = TypeAdapter(bool)
+
+
+def _flag(raw):
+    """An on/off value: 1/0, true/false, yes/no or on/off, in any case."""
+    return _BOOL.validate_python(raw.strip())
 
 
 # env var -> (section, key, caster). Highest precedence so a live deployment is
@@ -125,6 +146,8 @@ _ENV_OVERRIDES: dict[str, tuple[str, str, Callable[[str], Any]]] = {
     "MAX_LLM_CALL_PER_RUN": ("limits", "max_rounds", int),
     "CONTEXT_WINDOW": ("recovery", "context_window", int),
     "FH_SEC_USER_AGENT": ("fetch", "sec_user_agent", _sec_user_agent),
+    "FH_FIGURE_CHECK": ("checks", "figure_check", _flag),
+    "FH_INPUT_CHECK": ("checks", "input_check", _flag),
 }
 
 

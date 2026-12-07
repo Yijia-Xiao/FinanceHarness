@@ -7,19 +7,25 @@ import re
 from financeharness.providers import complete
 from financeharness.runtime.jsonutil import extract_json_obj
 from financeharness.runtime.recovery import escalate_max_tokens
+from financeharness.tools.research.page_focus import focus_page
 
 EXTRACTOR_PROMPT = """\
 You extract grounded content from a fetched webpage for a research agent. Return \
 ONLY a JSON object with three fields:
   "accessible": true if the text is real article/report content; false if it is a \
-paywall, login/bot wall, cookie/consent page, error page, or essentially empty.
+paywall, login/bot wall, cookie/consent page, error page, or essentially empty. \
+This is about the page itself, not the goal: a real page that does not contain \
+what the goal asks for is still accessible=true.
   "summary": a faithful, information-dense summary of the page's substantive \
 content (figures, facts, claims), using the page's own numbers. Empty string if \
 not accessible.
   "evidence": one or two short verbatim quotes that support the key facts. Empty \
 string if not accessible.
-Report only what the page actually states. If it carries no real content (paywall, \
-bot-wall, error, or essentially empty), set accessible=false with empty summary/evidence."""
+Report only what the page actually states. If the page is real but does not state \
+what the goal asks for, keep accessible=true and start the summary with "Not on this \
+page:" naming what is missing, then say in one or two sentences what the page does \
+cover. Only when it carries no real content (paywall, bot-wall, error, or essentially \
+empty), set accessible=false with empty summary/evidence."""
 
 
 def _salvage_reader_fields(raw):
@@ -80,8 +86,11 @@ async def read_page(
     config,
 ):
     """Run the reader-model extraction over page text."""
-    snippet = text[: page_char_limit(profile, config)]
-    user = (f"Research goal: {goal}\n\n" if goal else "") + f"Webpage content:\n\n{snippet}"
+    view, focused = focus_page(text, goal)
+    snippet = view[: page_char_limit(profile, config)]
+    # Page first, goal after: repeat reads of the same page then share the
+    # whole opening of the prompt, so the server's prefix cache can reuse it.
+    user = f"Webpage content:\n\n{snippet}" + (f"\n\n---\nResearch goal: {goal}" if goal else "")
     # A reasoning model can spend the whole output budget before it writes. Read
     # once more with a raised budget, and keep the last reply that has text.
     raw = ""
@@ -133,4 +142,5 @@ async def read_page(
         "accessible": bool(obj.get("accessible", True)),
         "summary": str(obj.get("summary", "")).strip(),
         "evidence": str(obj.get("evidence", "")).strip(),
+        "focused": focused,
     }

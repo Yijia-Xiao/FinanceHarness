@@ -20,14 +20,27 @@ from typing import Any
 from financeharness.providers import provider_for
 from financeharness.providers.base import ToolCall
 from financeharness.runtime import recovery
+from financeharness.runtime.as_of import as_of_note, set_run_question
 from financeharness.runtime.config import load_runtime_config
 from financeharness.runtime.context_budget import over_budget
 from financeharness.runtime.dispatch import dispatch_json_args
+from financeharness.runtime.figure_check import (
+    FIGURE_CHECK_PROMPT,
+    known_numbers,
+    unmatched_figures,
+)
+from financeharness.runtime.input_check import (
+    input_check_prompt,
+    question_qualifiers,
+    wants_check,
+)
 from financeharness.runtime.jsonutil import loads_strict
 from financeharness.runtime.prompts import (
     EMPTY_REPLY_PROMPT,
+    FINAL_ANSWER_PROMPT,
     GROUNDING_REVIEW_PROMPT,
     PROMPT_VARIANTS,
+    THINKING_CUTOFF_PROMPT,
     build_system_prompt,
 )
 from financeharness.runtime.skill_registry import SkillSessionState
@@ -106,6 +119,36 @@ def _with_run_unique_ids(tool_calls, used):
         used.add(call_id)
         out.append(ToolCall(call_id, tc.name, tc.arguments, tc.extra))
     return out
+
+
+_MAX_THINKING_NUDGES = 2  # nudges after a reasoning-only cutoff, before escalating
+
+
+_KEPT_DRAFT = object()
+
+
+_TOOL_MARKUP = ("<tool_call>", "<function=")
+
+
+def _text_only(response):
+    """The reply's text, or "" when it is (or contains) a tool call.
+
+    A no-tools turn that still tries to call a tool has not written a report.
+    """
+    text = (response.content or "").strip()
+    if getattr(response, "tool_calls", None) or any(m in text for m in _TOOL_MARKUP):
+        return ""
+    return text
+
+
+def _abandons_draft(draft, rewrite):
+    """True when a no-tools rewrite of ``draft`` is a short note, not a report.
+
+    Such a note is about more work to do: under 40% of the draft's length (and
+    under 500 characters) while the draft is a real report (600+ characters).
+    """
+    d, r = len((draft or "").strip()), len((rewrite or "").strip())
+    return d >= 600 and r < 500 and r < 0.4 * d
 
 
 class Agent:
@@ -202,7 +245,7 @@ class Agent:
 
         max_tokens = cfg.generation.max_tokens
         work = messages
-        transient = regen = escalations = 0
+        transient = regen = escalations = nudges = 0
 
         while True:
             if cfg.recovery.proactive_compaction and over_budget(
@@ -254,6 +297,21 @@ class Agent:
                     continue
                 raise give_up(err) from err  # FATAL
 
+            if (
+                response.finish_reason == "length"
+                and not (response.content or "").strip()
+                and not response.tool_calls
+                and nudges < _MAX_THINKING_NUDGES
+            ):
+                # All reasoning, no action: a bigger budget mostly buys longer
+                # deliberation. Ask for one concrete step at the same budget first.
+                nudges += 1
+                nudge = {"role": "user", "content": THINKING_CUTOFF_PROMPT}
+                if work is not messages:
+                    work = work + [nudge]
+                messages.append(nudge)
+                emit("thinking_cutoff", {"nudge": nudges})
+                continue
             if response.finish_reason == "length":
                 nxt = recovery.escalate_max_tokens(
                     max_tokens,
@@ -266,7 +324,40 @@ class Agent:
                     continue
             return response
 
-    async def _redecode(self, messages, work):
+    async def _generate_text(self, work, tools):
+        """One no-tools turn over ``work``.
+
+        The run's tool schemas stay in the request (with tool calls turned off) so
+        the prompt renders exactly as the research turns did and the server reuses
+        its cached prefix instead of recomputing the whole conversation; a provider
+        without that option gets a plain tools-free call.
+        """
+        max_tokens = self.config.generation.max_tokens
+        if tools:
+            try:
+                return await self.provider.generate(
+                    work, tools=tools, max_tokens=max_tokens, tool_choice="none"
+                )
+            except TypeError:  # a provider whose generate() has no tool_choice
+                pass
+        return await self.provider.generate(work, tools=None, max_tokens=max_tokens)
+
+    async def _final_answer(self, messages, tools=None):
+        """One no-tools turn asking for the answer from the research so far."""
+        work = messages + [{"role": "user", "content": FINAL_ANSWER_PROMPT}]
+        try:
+            response = await asyncio.wait_for(
+                self._generate_text(work, tools),
+                self.config.limits.per_call_timeout_s,
+            )
+        except Exception:  # noqa: BLE001 (best-effort backstop)
+            return ""
+        text = _text_only(response)
+        if text:
+            messages.extend([work[-1], {"role": "assistant", "content": text}])
+        return text
+
+    async def _redecode(self, messages, work, draft=None, tools=None):
         """Re-decode ``work`` in one no-tools backbone pass.
 
         On a non-empty result, commit a clean transcript: the prior turns plus the
@@ -278,18 +369,22 @@ class Agent:
         the rewrite, so we don't re-stream the body.
         """
         try:
-            response = await self.provider.generate(
-                work, tools=None, max_tokens=self.config.generation.max_tokens
-            )
+            response = await self._generate_text(work, tools)
         except Exception:  # noqa: BLE001 (best-effort; keep the draft)
             return None
-        new = response.content.strip()
+        new = _text_only(response)
         if not new:
             return None
+        if draft is not None and _abandons_draft(draft, new):
+            # A short reply that announces more work ("I need to correct ...,
+            # let me recalculate") instead of a revised report: it can't call
+            # tools here, so taking it would replace the whole report with a
+            # note. Keep the draft.
+            return _KEPT_DRAFT
         messages[:] = messages[:-1] + [{"role": "assistant", "content": new}]
         return new
 
-    async def _maybe_review_grounding(self, messages, emit):
+    async def _maybe_review_grounding(self, messages, emit, tools=None):
         """One backbone pass to ground the draft against the sources in the conversation.
 
         The model re-reads its own report and revises any specific claim it can't
@@ -299,7 +394,8 @@ class Agent:
         """
         emit("phase", {"label": "grounding"})
         work = messages + [{"role": "user", "content": GROUNDING_REVIEW_PROMPT}]
-        return await self._redecode(messages, work)
+        draft = messages[-1].get("content") if messages else None
+        return await self._redecode(messages, work, draft=draft, tools=tools)
 
     def _build_run_registry(self, session_state, skill_state):
         """Per-run registry: a clone of the base + the meta-tools (load_tool when
@@ -339,6 +435,11 @@ class Agent:
         system_prompt = self._system_prompt_override or build_system_prompt(
             registry, skill_registry=self.skill_registry, base=self._prompt_base
         )
+        set_run_question(question)
+        if not self._system_prompt_override:
+            note = as_of_note(question)
+            if note:
+                system_prompt += "\n\n" + note
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             *(history or []),
@@ -356,6 +457,7 @@ class Agent:
         }
 
         limits = self.config.limits
+        checks = self.config.checks
         t0 = time.monotonic()
         rounds = 0
         empty_replies = 0
@@ -363,6 +465,9 @@ class Agent:
         error = None
         prediction = ""
         grounding_reviewed = False
+        grounding_review_kept_draft = False
+        figure_check: dict[str, Any] = {}
+        input_check: dict[str, Any] = {}
 
         while True:
             if rounds >= limits.max_rounds:
@@ -452,9 +557,70 @@ class Agent:
             )
             if termination == "answer" and not prediction.strip():
                 termination = "empty_answer"
+            if (
+                input_check.get("draft")
+                and not input_check.get("done")
+                and (termination != "answer" or not prediction.strip())
+            ):
+                # The reply to the input check came back empty or cut off: the
+                # draft stands.
+                prediction, termination = input_check["draft"], "answer"
+                input_check["kept_draft"] = True
+            if input_check.get("draft"):
+                input_check["done"] = True
+            if (
+                figure_check.get("draft")
+                and not input_check
+                and (termination != "answer" or not prediction.strip())
+            ):
+                # The reply to the figure check came back empty or cut off: the
+                # draft stands.
+                prediction, termination = figure_check["draft"], "answer"
+                figure_check["kept_draft"] = True
             if termination == "error":
                 error = "the model returned no output (an empty or blocked response)"
                 emit("error", {"error": error})
+            # Once per run, when `checks.figure_check` is on: send back
+            # percentages/multiples the draft states that match no number the run
+            # has (question, tool results, calc results), so the model computes
+            # them with calc instead of in its head.
+            if checks.figure_check and termination == "answer" and tool_log and not figure_check:
+                known = known_numbers(
+                    [question]
+                    + [m.get("content") or "" for m in messages if m.get("role") == "tool"],
+                    [
+                        (e.get("structured") or {}).get("result")
+                        for e in tool_log
+                        if e.get("name") == "calc"
+                    ],
+                )
+                unmatched = unmatched_figures(prediction, known)
+                figure_check = {"draft_unmatched": unmatched}
+                if unmatched:
+                    figure_check["draft"] = prediction
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": FIGURE_CHECK_PROMPT.format(figures=", ".join(unmatched)),
+                        }
+                    )
+                    continue
+            # Once per run, after the figure check, when `checks.input_check` is on:
+            # when the question qualifies its inputs with an exclusion, a
+            # restatement basis or a guidance point, ask the model to show each
+            # input meets them, and to fix any that does not.
+            if checks.input_check and termination == "answer" and tool_log and not input_check:
+                quals = question_qualifiers(question)
+                input_check = {"qualifiers": quals}
+                if wants_check(question, prediction):
+                    input_check["draft"] = prediction
+                    messages.append(
+                        {
+                            "role": "user",
+                            "content": input_check_prompt(question),
+                        }
+                    )
+                    continue
             # Ground only a report that did research: a no-tool answer (a meta/"what
             # can you do" question, or a pure-knowledge reply) has nothing to ground
             # against, and the review would clobber it.
@@ -464,12 +630,34 @@ class Agent:
                 and prediction.strip()
                 and tool_log
             ):
-                reviewed = await self._maybe_review_grounding(messages, emit)
+                reviewed = await self._maybe_review_grounding(
+                    messages, emit, session_state.visible_schemas(registry)
+                )
+                if reviewed is _KEPT_DRAFT:
+                    reviewed = None
+                    grounding_review_kept_draft = True
                 if reviewed is not None:
                     grounding_reviewed = reviewed != prediction
                     prediction = reviewed
             emit("answer", {"content": prediction})
             break
+
+        pending_draft = (input_check.get("draft") if not input_check.get("done") else None) or (
+            figure_check.get("draft") if not input_check else None
+        )
+        if termination != "answer" and pending_draft:
+            # Out of rounds or time while answering a check: the draft stands.
+            prediction, termination, error = pending_draft, "answer", None
+            emit("answer", {"content": prediction})
+
+        if not prediction.strip() and tool_log and termination != "answer":
+            # Out of rounds, time or output budget, or after a failed model call,
+            # with nothing written: one last no-tools turn (up to per_call_timeout_s)
+            # for the best answer the research supports.
+            final = await self._final_answer(messages, session_state.visible_schemas(registry))
+            if final:
+                prediction, termination, error = final, "answer", None
+                emit("answer", {"content": prediction})
 
         return self._build_result(
             question=question,
@@ -481,6 +669,9 @@ class Agent:
             elapsed_s=round(time.monotonic() - t0, 3),
             grounding_reviewed=grounding_reviewed,
             error=error,
+            grounding_review_kept_draft=grounding_review_kept_draft,
+            figure_check=figure_check,
+            input_check=input_check,
             emit=emit,
         )
 
@@ -497,6 +688,9 @@ class Agent:
         grounding_reviewed,
         error,
         emit,
+        grounding_review_kept_draft=False,
+        figure_check=None,
+        input_check=None,
     ):
         """The single exit point: assemble the trajectory.
 
@@ -506,7 +700,12 @@ class Agent:
         if self._finalize is not None and prediction:
             prediction, citation_stats = self._finalize(prediction)
         emit("done", {"termination": termination})
+        extra = {}
+        if grounding_review_kept_draft:
+            # The review's reply only announced more work; the draft stood.
+            extra["grounding_review_kept_draft"] = True
         return {
+            **extra,
             "question": question,
             "prediction": prediction,
             "termination": termination,
@@ -517,6 +716,8 @@ class Agent:
             "tool_log": tool_log,
             "citation_stats": citation_stats,
             "grounding_reviewed": grounding_reviewed,
+            "figure_check": figure_check or {},
+            "input_check": {k: v for k, v in (input_check or {}).items() if k != "draft"},
             "elapsed_s": elapsed_s,
             "model": self.profile.model,
         }
