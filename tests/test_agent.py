@@ -27,6 +27,7 @@ from tests.support import (
 CORE_TOOLS = {
     "search",
     "visit",
+    "find_in_page",
     "compose_citations",
     "calc",
     "update_plan",
