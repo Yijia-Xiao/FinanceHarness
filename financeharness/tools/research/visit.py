@@ -1,10 +1,10 @@
 """The `visit` core tool: retrieve pages and extract grounded content.
 
-For each URL: fetch (HTML via trafilatura, PDF via pdfplumber), then run a
-reader-model extraction over the page text returning ``{accessible, summary,
-evidence}``. Only accessible, non-empty pages are stored and added to the
-citation index: paywalls / bot-walls / empty pages are reported but never
-cited.
+For each URL: fetch (HTML via trafilatura, an SEC filing via lxml with every
+table kept, PDF via pdfplumber), then run a reader-model extraction over the
+page text returning ``{accessible, summary, evidence}``. Only accessible,
+non-empty pages are stored and added to the citation index: paywalls /
+bot-walls / empty pages are reported but never cited.
 
 Fetch and the reader client are injectable so the tool runs offline.
 The reader runs through the same provider seam using the paired reader profile
@@ -22,7 +22,11 @@ from pydantic import BaseModel, Field, field_validator
 from financeharness.runtime.config import load_runtime_config
 from financeharness.runtime.tool_events import emit_tool_event, emit_tool_progress
 from financeharness.runtime.tool_registry import ToolResponse, ToolSpec
-from financeharness.tools.research.visit_fetch import http_fetch
+from financeharness.tools.research.visit_fetch import (
+    SEC_DOCUMENTS_HEADING,
+    filing_documents,
+    http_fetch,
+)
 from financeharness.tools.research.visit_reader import read_page
 
 __all__ = ["VisitRequest", "_coerce_urls", "build_visit_spec"]
@@ -117,6 +121,10 @@ def _render(pages):
                 f"✗ could not read {p['url']}: {reason}. It's unread, so rely on "
                 "another source or note the gap."
             )
+        if p.get("documents"):
+            # An 8-K's main document is a cover page; its press release is a
+            # separate file. Listed even when the reader found the cover empty.
+            lines.append(f"{SEC_DOCUMENTS_HEADING}\n{p['documents']}")
         lines.append("")
     if any(p["accessible"] for p in pages):
         lines.append(
@@ -185,6 +193,7 @@ def build_visit_spec(
                         "citation_index": idx,
                         "summary": reader["summary"],
                         "evidence": reader.get("evidence", ""),
+                        "documents": filing_documents(text),
                     }
                 )
             else:
@@ -196,6 +205,7 @@ def build_visit_spec(
                         "summary": reader.get("summary", ""),
                         "error": reader.get("error"),
                         "reader_error": reader.get("reader_error"),
+                        "documents": filing_documents(text),
                     }
                 )
 
