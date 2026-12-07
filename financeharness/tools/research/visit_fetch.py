@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import functools
 import io
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
-from financeharness.runtime.config import FetchConfig
+from financeharness.runtime.config import FetchConfig, load_runtime_config
 
 
 @dataclass
@@ -49,6 +50,19 @@ _FETCH_HEADERS = {
 # sec.gov answers a browser User-Agent with 403; its requests carry the
 # declared agent from the runtime config (fetch.sec_user_agent).
 _SEC_USER_AGENT = FetchConfig().sec_user_agent
+
+
+@functools.cache
+def runtime_sec_user_agent():
+    """``fetch.sec_user_agent`` from the runtime config, read once per process.
+
+    For sec.gov requests made by tools that are registered without a config of
+    their own (sec_filing_search, sec_reported_financials, earnings_releases'
+    filing search and the price tool's symbol checks).
+    """
+    return load_runtime_config().fetch.sec_user_agent
+
+
 _RETRY_STATUS = frozenset({403, 408, 425, 429, 500, 502, 503, 504})
 _FETCH_ATTEMPTS = 3
 _FETCH_BACKOFF_S = 1.5

@@ -29,6 +29,7 @@ CORE_TOOLS = {
     "visit",
     "find_in_page",
     "compose_citations",
+    "sec_filing_search",
     "calc",
     "update_plan",
     "load_tool",

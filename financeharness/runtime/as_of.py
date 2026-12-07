@@ -8,12 +8,16 @@ so the system prompt can state it as a fact. No as-of date is inferred from it.
 from __future__ import annotations
 
 import calendar
+import contextvars
 import datetime
 import re
 
 __all__ = [
     "as_of_note",
     "question_as_of",
+    "set_run_question",
+    "run_question",
+    "run_question_as_of",
 ]
 
 _MONTHS = (
@@ -95,3 +99,28 @@ def as_of_note(question):
         f"## The question's date\n\n{named} Use the specific dates and periods the"
         " question names exactly."
     )
+
+
+# The current run's question, so a tool can place its results in the
+# question's time without threading it through every handler. Set once per run
+# by the agent; each run is its own task, so runs never see each other's.
+_RUN_QUESTION: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "fh_run_question", default=None
+)
+
+
+def set_run_question(question):
+    """Record the question the current run answers (called by the agent)."""
+    _RUN_QUESTION.set(question)
+
+
+def run_question():
+    """The current run's question, or None outside a run."""
+    return _RUN_QUESTION.get()
+
+
+def run_question_as_of():
+    """``question_as_of`` for the current run's question; None outside a run or
+    when the question names no date or fiscal period."""
+    question = _RUN_QUESTION.get()
+    return question_as_of(question) if question else None

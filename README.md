@@ -171,12 +171,13 @@ A `-p` one-shot defaults to `research`.
 
 ## Tools
 
-Eight tools are always visible (the web research and core groups); the rest sit in a catalog and are loaded on
+Nine tools are always visible (the web research, SEC filings and core groups); the rest sit in a catalog and are loaded on
 demand with `load_tool`.
 
 | Group | Tools |
 |---|---|
 | **Web research** | `search`, `visit`, `find_in_page`, `compose_citations` |
+| **SEC filings** | `sec_filing_search` |
 | **Core** | `calc`, `update_plan`, `load_tool`, `load_skill` |
 | **Equity data** | `data_equity_reference`, `data_equity_prices`, `data_equity_fundamentals`, `data_equity_ratios`, `data_equity_comps`, `data_equity_estimates` |
 | **Market data** | `data_market_rates`, `data_market_indices` |
@@ -188,6 +189,13 @@ demand with `load_tool`.
 `find_in_page` returns the lines of a page that hold given words or phrases,
 verbatim, with no model call; a table row comes with its column header line.
 `visit` summarizes a page, and `find_in_page` gives its exact figures.
+
+The SEC filings tools read the SEC's free sources and need no key.
+`sec_filing_search` finds filings through EDGAR full-text search (filings since
+2001) by text, form type, company and filing date, and returns each document's
+URL for `visit`. Tickers are resolved through the SEC's records: a ticker that
+several filers have used is reported with those filers, never swapped for one
+of them.
 
 Company, market, and option-chain data are sourced through `yfinance`; option
 quotes are delayed and carry no Greeks, which the options tools compute.
