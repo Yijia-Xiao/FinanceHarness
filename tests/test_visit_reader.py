@@ -19,7 +19,9 @@ def read(tmp_path, replies, text="page text", profile=None, **overrides):
 
 
 def page_sent(client, index=0):
-    return client.requests[index]["messages"][1]["content"].split("Webpage content:\n\n")[1]
+    content = client.requests[index]["messages"][1]["content"]
+    # the page comes first and the research goal after it
+    return content.split("Webpage content:\n\n")[1].split("\n\n---\nResearch goal:")[0]
 
 
 def test_page_is_cut_to_what_the_reader_context_window_holds(tmp_path):
@@ -55,7 +57,12 @@ def test_window_smaller_than_the_output_budget_still_sends_some_text(tmp_path):
 
 def test_complete_reply_is_parsed_in_one_call(tmp_path):
     result, client = read(tmp_path, [text_reply(SUMMARY)])
-    assert result == {"accessible": True, "summary": "Revenue rose 8%.", "evidence": "p. 41"}
+    assert result == {
+        "accessible": True,
+        "summary": "Revenue rose 8%.",
+        "evidence": "p. 41",
+        "focused": False,
+    }
     assert len(client.requests) == 1
 
 
