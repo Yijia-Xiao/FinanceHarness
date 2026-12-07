@@ -17,7 +17,7 @@ import re
 from pydantic import BaseModel, Field, field_validator
 
 from financeharness.runtime.as_of import run_question, run_question_as_of
-from financeharness.runtime.retry import RetryableError, with_retry
+from financeharness.runtime.retry import RetryableError, is_default_retryable, with_retry
 from financeharness.runtime.tool_registry import ToolError, ToolResponse, ToolSpec
 from financeharness.tools.research.visit_fetch import _headers_for, runtime_sec_user_agent
 
@@ -195,23 +195,35 @@ def _render(docs, total, exact, offset):
     return "\n".join(lines)
 
 
+def _retry_again(err):
+    """Retry a transient failure, except throttling ``sec_http`` has already waited out."""
+    return is_default_retryable(err) and not getattr(err, "throttled", False)
+
+
 async def _get_json(url, params):
-    """GET ``url`` from sec.gov with the declared agent, retrying transient failures."""
-    import httpx
+    """GET ``url`` from sec.gov with the declared agent, through ``sec_http``
+    (shared cache, node-wide rate limit, waiting out throttling), retrying other
+    transient failures."""
+    from financeharness.tools.research import sec_http
 
     async def attempt():
-        async with httpx.AsyncClient(
-            timeout=_TIMEOUT_S, headers=_headers_for(url, runtime_sec_user_agent())
-        ) as client:
-            resp = await client.get(url, params=params)
+        resp = await sec_http.get(
+            url,
+            params,
+            headers=_headers_for(url, runtime_sec_user_agent()),
+            timeout=_TIMEOUT_S,
+            cacheable=sec_http.looks_like_json,
+        )
         if resp.status_code in _RETRY_STATUS:
-            raise RetryableError(f"sec.gov answered HTTP {resp.status_code}")
+            err = RetryableError(f"sec.gov answered HTTP {resp.status_code}")
+            err.throttled = sec_http.throttled(resp)
+            raise err
         if resp.status_code != 200:
             raise ToolError(f"sec.gov answered HTTP {resp.status_code}")
         return resp.json()
 
     try:
-        return await with_retry(attempt)
+        return await with_retry(attempt, retryable=_retry_again)
     except ToolError:
         raise
     except Exception as exc:  # noqa: BLE001 — any transport failure becomes a tool error

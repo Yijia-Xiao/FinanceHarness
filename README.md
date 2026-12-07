@@ -133,6 +133,17 @@ needed:
   in `{ "checks": { "figure_check": true, "input_check": true } }`, or set its
   variable to `1`.
 
+Requests to sec.gov from every tool share one client, set by environment
+variables only:
+
+- `FH_SEC_MAX_RPS`: requests a second to sec.gov across all of the user's
+  harness processes on the machine (default 8; 0 or less turns the limit off).
+  A throttled or timed-out request is retried after 5, 15 and 45 seconds.
+- `FH_SEC_RATE_FILE`: the file those processes share for the limit (default
+  `/tmp/fh-sec-rate-<uid>`).
+- `FH_SEC_CACHE_DIR`: a folder for a cache of sec.gov responses that processes
+  share. Unset (the default), nothing is cached.
+
 A `runtime.json` that cannot be used is ignored as a whole. A profile that is
 not valid is skipped; if it overrides a built-in profile, the built-in one is
 kept. Each case gives one warning on stderr. The sections of `runtime.json` and

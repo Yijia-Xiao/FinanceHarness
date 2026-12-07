@@ -254,20 +254,44 @@ def _not_found(url, status):
     return msg
 
 
-async def _fetch_once(url, timeout, sec_user_agent=_SEC_USER_AGENT):
-    """One GET -> extracted text; retryable failures carry a ``retryable:`` prefix."""
+async def _get(url, timeout, *, retry, sec_user_agent=_SEC_USER_AGENT):
+    """One GET of ``url``. A sec.gov address goes through ``sec_http`` (shared
+    cache, node-wide rate limit and, with ``retry``, waiting out throttling)."""
     import httpx
+
+    if _is_sec(url):
+        from financeharness.tools.research import sec_http
+
+        return await sec_http.get(
+            url,
+            headers=_headers_for(url, sec_user_agent),
+            timeout=timeout,
+            follow_redirects=True,
+            retry=retry,
+        )
+    async with httpx.AsyncClient(
+        follow_redirects=True, timeout=timeout, headers=_headers_for(url, sec_user_agent)
+    ) as client:
+        return await client.get(url)
+
+
+async def _fetch_once(url, timeout, sec_user_agent=_SEC_USER_AGENT, *, retry=True):
+    """One GET -> extracted text; retryable failures carry a ``retryable:`` prefix.
+
+    For sec.gov, ``sec_http`` has already waited out throttling and timeouts
+    (unless ``retry`` is False), so those failures come back without the prefix:
+    retrying them again here would only add more waits.
+    """
     import trafilatura
 
+    from financeharness.tools.research import sec_http
+
+    waited = retry and _is_sec(url)
     try:
-        async with httpx.AsyncClient(
-            follow_redirects=True, timeout=timeout, headers=_headers_for(url, sec_user_agent)
-        ) as client:
-            resp = await client.get(url)
+        resp = await _get(url, timeout, retry=retry, sec_user_agent=sec_user_agent)
         if resp.status_code in _RETRY_STATUS:
-            return FetchedPage(
-                url=url, text="", ok=False, error=f"retryable:HTTP {resp.status_code}"
-            )
+            again = "" if waited and sec_http.throttled(resp) else "retryable:"
+            return FetchedPage(url=url, text="", ok=False, error=f"{again}HTTP {resp.status_code}")
         if resp.status_code in _NOT_FOUND_STATUS:
             return FetchedPage(url=url, text="", ok=False, error=_not_found(url, resp.status_code))
         ctype = resp.headers.get("content-type", "").lower()
@@ -295,17 +319,19 @@ async def _fetch_once(url, timeout, sec_user_agent=_SEC_USER_AGENT):
             return FetchedPage(url=url, text="", ok=False, error=error)
         return FetchedPage(url=url, text=note + text, ok=True)
     except Exception as exc:  # noqa: BLE001 (surfaced as a failed page, never raised)
+        again = "" if waited and sec_http.is_timeout(exc) else "retryable:"
         return FetchedPage(
             url=url,
             text="",
             ok=False,
-            error=f"retryable:{type(exc).__name__}: {exc}",
+            error=f"{again}{type(exc).__name__}: {exc}",
         )
 
 
 async def quick_fetch(url, *, timeout=8.0, sec_user_agent=_SEC_USER_AGENT):
-    """Single-attempt fetch for quick search-result readability validation."""
-    page = await _fetch_once(url, timeout, sec_user_agent)
+    """Single-attempt fetch for quick search-result readability validation (a
+    throttled sec.gov page is not waited for: it fails validation as before)."""
+    page = await _fetch_once(url, timeout, sec_user_agent, retry=False)
     if not page.ok and (page.error or "").startswith("retryable:"):
         page = FetchedPage(url=url, text="", ok=False, error=page.error[len("retryable:") :])
     return page
