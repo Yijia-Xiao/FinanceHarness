@@ -116,7 +116,15 @@ def product_registry(tmp_path):
 def test_product_registry_keeps_data_and_compute_tools_deferred(product_registry):
     core = {s.name for s in product_registry.core_tools()}
     deferred = {s.name for s in product_registry.deferred_tools()}
-    assert core == {"search", "visit", "compose_citations", "calc", "update_plan"}
+    assert core == {
+        "search",
+        "visit",
+        "find_in_page",
+        "compose_citations",
+        "sec_filing_search",
+        "calc",
+        "update_plan",
+    }
     assert deferred
     assert all(name.startswith(("data_", "compute_")) for name in deferred)
 
