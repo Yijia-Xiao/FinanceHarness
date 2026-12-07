@@ -125,6 +125,7 @@ def test_product_registry_keeps_data_and_compute_tools_deferred(product_registry
         "sec_reported_financials",
         "calc",
         "update_plan",
+        "data_equity_prices",
     }
     assert deferred
     assert all(name.startswith(("data_", "compute_")) for name in deferred)

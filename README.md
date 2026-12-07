@@ -182,7 +182,8 @@ A `-p` one-shot defaults to `research`.
 
 ## Tools
 
-Ten tools are always visible (the web research, SEC filings and core groups); the rest sit in a catalog and are loaded on
+Eleven tools are always visible (the web research, SEC filings and core
+groups, and `data_equity_prices`); the rest sit in a catalog and are loaded on
 demand with `load_tool`.
 
 | Group | Tools |
@@ -216,7 +217,8 @@ Company, market, and option-chain data are sourced through `yfinance`; option
 quotes are delayed and carry no Greeks, which the options tools compute.
 `data_equity_prices` returns `close` as traded and `adj_close` adjusted for
 dividends. The risk tools take its `bars` whole, pair series by date and read
-`adj_close`.
+`adj_close`. With `start_date` and `end_date` (YYYY-MM-DD), `data_equity_prices`
+lists every close in that range instead of a period ending today.
 
 ## Extend with skills
 

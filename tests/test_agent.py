@@ -33,6 +33,7 @@ CORE_TOOLS = {
     "sec_reported_financials",
     "calc",
     "update_plan",
+    "data_equity_prices",
     "load_tool",
     "load_skill",
 }
