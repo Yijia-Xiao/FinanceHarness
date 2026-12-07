@@ -24,6 +24,7 @@ from financeharness.runtime.tool_events import emit_tool_event, emit_tool_progre
 from financeharness.runtime.tool_registry import ToolResponse, ToolSpec
 from financeharness.tools.research.visit_fetch import (
     SEC_DOCUMENTS_HEADING,
+    fetch_notes,
     filing_documents,
     http_fetch,
 )
@@ -96,6 +97,23 @@ def _headline(summary):
     return head if len(head) <= _HEADLINE_CHARS else head[: _HEADLINE_CHARS - 1].rstrip() + "…"
 
 
+_MIN_READABLE_CHARS = 1500
+_ERROR_PAGE = re.compile(
+    r"page not found|not found|error 404|404 error|oops|access denied|forbidden|captcha"
+    r"|are you a robot|unusual traffic|request rate|subscribe to (?:continue|read)"
+    r"|sign in to|log in to|enable javascript|cookies? (?:policy|consent|settings)",
+    re.I,
+)
+
+
+def _looks_readable(text):
+    """Substantive page text that does not open like an error, wall or consent page."""
+    t = text or ""
+    if len(t.strip()) < _MIN_READABLE_CHARS:
+        return False
+    return not _ERROR_PAGE.search(t[:800])
+
+
 def _render(pages):
     lines: list[str] = []
     for p in pages:
@@ -104,6 +122,11 @@ def _render(pages):
             lines.append(p["summary"])
             if p.get("evidence"):
                 lines.append(f"> {p['evidence']}")
+            if p.get("focused"):
+                lines.append(
+                    "(Long page: the reader saw only the parts matching this goal. For"
+                    " other figures on it, use `find_in_page` or visit with a new goal.)"
+                )
         elif p.get("reader_error"):
             # The reader itself failed (config/transport), not the page: surface it
             # distinctly so it isn't mistaken for a paywall (and so a misconfigured
@@ -113,6 +136,13 @@ def _render(pages):
                 "fetched but the reader could not process it (a tool/config issue, "
                 "not a paywall)."
             )
+        elif p.get("readable_chars"):
+            lines.append(
+                f"✗ read {p['url']} ({p['readable_chars']:,} characters of text): the page is"
+                " readable, but the reader found nothing on it for this goal. To check for a"
+                " specific figure or phrase, call `find_in_page` with the URL and the words;"
+                " or visit it with a different goal."
+            )
         else:
             reason = p.get("error") or "not accessible (paywall / bot-wall / empty)"
             # Anti-fabrication: a failed read is not evidence. Steer the model to
@@ -121,6 +151,8 @@ def _render(pages):
                 f"✗ could not read {p['url']}: {reason}. It's unread, so rely on "
                 "another source or note the gap."
             )
+        for note in p.get("fetch_notes") or ():
+            lines.append(note)
         if p.get("documents"):
             # An 8-K's main document is a cover page; its press release is a
             # separate file. Listed even when the reader found the cover empty.
@@ -194,6 +226,8 @@ def build_visit_spec(
                         "summary": reader["summary"],
                         "evidence": reader.get("evidence", ""),
                         "documents": filing_documents(text),
+                        "focused": reader.get("focused", False),
+                        "fetch_notes": fetch_notes(text),
                     }
                 )
             else:
@@ -206,6 +240,14 @@ def build_visit_spec(
                         "error": reader.get("error"),
                         "reader_error": reader.get("reader_error"),
                         "documents": filing_documents(text),
+                        "fetch_notes": fetch_notes(text),
+                        # The reader may decline a real page because nothing on it fit
+                        # the goal; that must not be reported as a paywall.
+                        "readable_chars": (
+                            len(text)
+                            if not reader.get("reader_error") and _looks_readable(text)
+                            else 0
+                        ),
                     }
                 )
 
