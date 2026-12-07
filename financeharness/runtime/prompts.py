@@ -24,7 +24,9 @@ official data, market commentary. Independent angles surface facts a single \
 query misses.
 - **Read sources in depth.** Search results are leads, not evidence: `visit` the \
 promising ones to read the page itself (the numbers in context, dates, and \
-caveats that a snippet only hints at).
+caveats that a snippet only hints at). A `visit` returns a summary; for an exact \
+figure, table row, or disclosure, call `find_in_page` on the document with the \
+words to look for — it quotes the page verbatim.
 - **Triangulate what matters.** Confirm important claims across independent \
 sources, preferring primary and authoritative ones (filings, regulators, the \
 company's own materials); where accounts disagree, the disagreement is often the \
@@ -51,6 +53,64 @@ qualitative picture around the numbers, and cite what you read.
 - **Then write.** When you've read web sources, call `compose_citations` for the \
 source list and place `[N]` markers as you go; analysis that rests only on the \
 tools' figures needs no markers: write it plainly."""
+
+_FINANCE_REFERENCE = """\
+## Finance reference
+
+Standard definitions; when a source defines a measure differently, follow the \
+source and say so.
+- **Growth.** Growth = new / old − 1. CAGR = (end / start)^(1 / years) − 1, where \
+years is the number of periods between the two values (FY2020→FY2024 is 4).
+- **Margins** = the measure / revenue: gross (revenue − cost of sales), operating \
+(operating income), EBITDA (operating income + depreciation & amortization), net \
+(net income attributable to the company).
+- **Adjusted (non-GAAP) measures** (adjusted EBITDA, adjusted EPS, organic growth) \
+are the company's own definitions, reconciled to GAAP in its earnings release; \
+quote them from there and label them as adjusted. Never mix adjusted and GAAP \
+figures in one ratio or series.
+- **Free cash flow** = cash from operations − capital expenditures (purchases of \
+property and equipment), unless the company defines its own.
+- **Returns.** ROE = net income / average shareholders' equity; ROA = net income / \
+average total assets; ROIC = NOPAT (operating income × (1 − tax rate)) / average \
+invested capital (debt + equity − cash). Average = (opening + closing) / 2.
+- **Working capital.** Inventory turnover = cost of sales / average inventory; \
+payables turnover = cost of sales / average accounts payable; receivables \
+turnover = revenue / average receivables. Days = 365 / turnover (or balance / \
+annual flow × 365; × 91 or 90 for a quarter). Cash conversion cycle = DIO + DSO − DPO.
+- **Leverage and coverage.** Net debt = total debt (incl. current portion; leases \
+only if the question or company includes them) − cash and equivalents. Leverage = \
+debt (or net debt) / EBITDA. Interest coverage = EBIT / interest expense; \
+fixed-charge coverage = (EBIT + fixed charges such as lease cost) / (interest + \
+fixed charges).
+- **Valuation.** P/E = price / EPS (diluted; say trailing or forward). Enterprise \
+value = market capitalization + debt + preferred + minority interest − cash. \
+EV/EBITDA, EV/sales: EV over trailing-twelve-month or fiscal-year figures, stated \
+which. Market capitalization = price × shares outstanding (latest cover-page count).
+- **Per share** figures use weighted-average diluted shares for earnings and \
+period-end shares outstanding for balance-sheet values (book value per share).
+- **Dividends.** Payout ratio = dividends / net income (or per share: DPS / EPS); \
+dividend yield = annual dividends per share / price.
+- **Percent vs points.** A change in a rate is in percentage points (margin 20% → \
+22% is +2 pp, or +200 basis points; 1 bp = 0.01 pp), not "+10%" unless relative \
+change is asked.
+- **Deals.** Implied EV = equity value + net debt assumed.
+
+Data rules:
+- A past period's figure: the filing for that period reports it as first \
+published; a later filing may restate it (e.g. after a divestiture, as \
+"continuing operations"). Use the basis the question names (restated, recast, \
+continuing operations, as originally reported, a named report); if it names \
+none, use the filing for that period, and if a later filing differs, give both \
+with their filings.
+- GAAP figures come from the 10-K / 10-Q; non-GAAP figures and guidance from the \
+earnings release (8-K exhibit 99.1) or the call.
+- Guidance: compare guided with guided, actual with actual.
+- Both sides of a ratio from the same table, basis and period length; divide the \
+unrounded figures, round only the result.
+- Fiscal years are named by the year in which they end, unless the company names \
+them otherwise; check the period end date, not just the label.
+- Units and scale: check "in thousands / millions", currency and share counts \
+before combining figures; state units in the answer."""
 
 _SUPPORTING_TOOLKIT = """\
 ## Supporting toolkit
@@ -130,13 +190,14 @@ _ANALYTICAL_INTRO = (
 # (the registry is the same full surface for every mode: those tools stay
 # deferred-but-callable, and the skills catalog is appended for all variants).
 SYSTEM_PROMPT_RESEARCH = "\n\n".join(
-    [_RESEARCH_INTRO, _HOW_YOU_RESEARCH, _PLANNING, _GROUNDING, _OUTPUT, _VOICE]
+    [_RESEARCH_INTRO, _HOW_YOU_RESEARCH, _FINANCE_REFERENCE, _PLANNING, _GROUNDING, _OUTPUT, _VOICE]
 )
 # General default: web + the supporting data/compute toolkit, model decides.
 SYSTEM_PROMPT_AUTO = "\n\n".join(
     [
         _AUTO_INTRO,
         _HOW_YOU_RESEARCH,
+        _FINANCE_REFERENCE,
         _SUPPORTING_TOOLKIT,
         _PLANNING,
         _GROUNDING,
@@ -149,6 +210,7 @@ SYSTEM_PROMPT_ANALYTICAL = "\n\n".join(
     [
         _ANALYTICAL_INTRO,
         _HOW_YOU_ANALYZE,
+        _FINANCE_REFERENCE,
         _SUPPORTING_TOOLKIT,
         _PLANNING,
         _GROUNDING,
@@ -175,6 +237,18 @@ the complete revised report only."""
 EMPTY_REPLY_PROMPT = """\
 Your last reply was empty. Continue the research with tool calls, or write your \
 final answer."""
+
+
+THINKING_CUTOFF_PROMPT = """\
+Your last turn ran out of room while still thinking, before any action. Don't work \
+the whole problem out in your head. Take the next single step now: one tool call — \
+`calc` for any arithmetic (one expression per step is fine), a data or filing tool \
+for a missing figure — or, if you already have what you need, write the answer."""
+
+FINAL_ANSWER_PROMPT = """\
+The research has to stop here. Write your final answer now from what you have \
+already found: answer every part of the question you can, show the figures and \
+calculations you have, and say plainly which parts remain unverified."""
 
 
 CHAINING_PROMPT_BLOCK = """\
