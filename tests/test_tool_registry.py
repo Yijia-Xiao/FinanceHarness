@@ -120,6 +120,7 @@ def test_product_registry_keeps_data_and_compute_tools_deferred(product_registry
         "search",
         "visit",
         "find_in_page",
+        "earnings_releases",
         "compose_citations",
         "sec_filing_search",
         "sec_reported_financials",

@@ -27,6 +27,7 @@ from financeharness.tools.data.options import OPTIONS_DATA_SPECS
 from financeharness.tools.research.citations import build_citations_spec
 from financeharness.tools.research.filings import SPEC as FILINGS_SPEC
 from financeharness.tools.research.find import build_find_spec
+from financeharness.tools.research.releases import build_releases_spec
 from financeharness.tools.research.search import build_search_spec
 from financeharness.tools.research.visit import build_visit_spec
 from financeharness.tools.research.visit_fetch import http_fetch, quick_fetch
@@ -46,8 +47,8 @@ def build_research_registry(
 ):
     """A registry with search + visit + find_in_page + compose_citations bound to ``cache``.
 
-    sec_filing_search and sec_reported_financials are registered too; they need no
-    cache.
+    earnings_releases is bound to ``cache`` too; sec_filing_search and
+    sec_reported_financials need no cache.
 
     ``reader_profile`` is the model `visit` uses for page extraction, often a
     lighter model than the orchestrator (extraction is simple), though a cloud
@@ -68,6 +69,7 @@ def build_research_registry(
         http_fetch, sec_user_agent=config.fetch.sec_user_agent
     )
     registry.register(build_find_spec(cache, fetcher=page_fetcher))
+    registry.register(build_releases_spec(cache, fetcher=page_fetcher))
     registry.register(build_citations_spec(cache))
     registry.register(FILINGS_SPEC)  # core: find a filing by form/company/date
     registry.register(XBRL_SPEC)  # core: reported figures by fiscal period

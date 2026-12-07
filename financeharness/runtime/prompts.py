@@ -105,6 +105,9 @@ with their filings.
 - GAAP figures come from the 10-K / 10-Q; non-GAAP figures and guidance from the \
 earnings release (8-K exhibit 99.1) or the call.
 - Guidance: compare guided with guided, actual with actual.
+- Guidance or results across several quarters: `earnings_releases` reads every \
+earnings release filed in a date range at once, each labelled with the fiscal \
+quarter it reports; a quarter's release comes out weeks after the quarter ends.
 - Both sides of a ratio from the same table, basis and period length; divide the \
 unrounded figures, round only the result.
 - Fiscal years are named by the year in which they end, unless the company names \

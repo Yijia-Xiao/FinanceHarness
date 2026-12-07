@@ -182,14 +182,14 @@ A `-p` one-shot defaults to `research`.
 
 ## Tools
 
-Eleven tools are always visible (the web research, SEC filings and core
+Twelve tools are always visible (the web research, SEC filings and core
 groups, and `data_equity_prices`); the rest sit in a catalog and are loaded on
 demand with `load_tool`.
 
 | Group | Tools |
 |---|---|
 | **Web research** | `search`, `visit`, `find_in_page`, `compose_citations` |
-| **SEC filings** | `sec_filing_search`, `sec_reported_financials` |
+| **SEC filings** | `sec_filing_search`, `sec_reported_financials`, `earnings_releases` |
 | **Core** | `calc`, `update_plan`, `load_tool`, `load_skill` |
 | **Equity data** | `data_equity_reference`, `data_equity_prices`, `data_equity_fundamentals`, `data_equity_ratios`, `data_equity_comps`, `data_equity_estimates` |
 | **Market data** | `data_market_rates`, `data_market_indices` |
@@ -212,6 +212,10 @@ of them.
 `sec_reported_financials` gives a company's figures as filed in the XBRL data of
 its 10-Ks and 10-Qs, each labeled by its period end date, and by fiscal year
 only where the company's own annual report numbers that year.
+
+`earnings_releases` reads the same items, such as revenue or guidance, from every
+quarterly earnings release a company filed in a date range, each labeled with
+the fiscal quarter it reports.
 
 Company, market, and option-chain data are sourced through `yfinance`; option
 quotes are delayed and carry no Greeks, which the options tools compute.

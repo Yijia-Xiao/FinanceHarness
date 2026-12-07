@@ -28,6 +28,7 @@ CORE_TOOLS = {
     "search",
     "visit",
     "find_in_page",
+    "earnings_releases",
     "compose_citations",
     "sec_filing_search",
     "sec_reported_financials",
