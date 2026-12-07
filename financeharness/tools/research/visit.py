@@ -118,6 +118,11 @@ def _render(pages):
                 "another source or note the gap."
             )
         lines.append("")
+    if any(p["accessible"] for p in pages):
+        lines.append(
+            "For an exact figure, table row or passage, call `find_in_page` with the"
+            " URL and the words to look for — it returns the page's text verbatim."
+        )
     return "\n".join(lines).strip()
 
 

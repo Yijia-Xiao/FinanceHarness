@@ -24,7 +24,9 @@ official data, market commentary. Independent angles surface facts a single \
 query misses.
 - **Read sources in depth.** Search results are leads, not evidence: `visit` the \
 promising ones to read the page itself (the numbers in context, dates, and \
-caveats that a snippet only hints at).
+caveats that a snippet only hints at). A `visit` returns a summary; for an exact \
+figure, table row, or disclosure, call `find_in_page` on the document with the \
+words to look for — it quotes the page verbatim.
 - **Triangulate what matters.** Confirm important claims across independent \
 sources, preferring primary and authoritative ones (filings, regulators, the \
 company's own materials); where accounts disagree, the disagreement is often the \

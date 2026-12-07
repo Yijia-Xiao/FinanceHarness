@@ -171,12 +171,12 @@ A `-p` one-shot defaults to `research`.
 
 ## Tools
 
-Seven tools are always visible; the rest sit in a catalog and are loaded on
+Eight tools are always visible (the web research and core groups); the rest sit in a catalog and are loaded on
 demand with `load_tool`.
 
 | Group | Tools |
 |---|---|
-| **Web research** | `search`, `visit`, `compose_citations` |
+| **Web research** | `search`, `visit`, `find_in_page`, `compose_citations` |
 | **Core** | `calc`, `update_plan`, `load_tool`, `load_skill` |
 | **Equity data** | `data_equity_reference`, `data_equity_prices`, `data_equity_fundamentals`, `data_equity_ratios`, `data_equity_comps`, `data_equity_estimates` |
 | **Market data** | `data_market_rates`, `data_market_indices` |
@@ -184,6 +184,10 @@ demand with `load_tool`.
 | **Valuation** | `compute_valuation_dcf`, `compute_valuation_dcf_sensitivity`, `compute_valuation_wacc` |
 | **Risk** | `compute_risk_correlation`, `compute_risk_var`, `compute_risk_beta` |
 | **Options** | `compute_options_black_scholes`, `compute_options_implied_vol` |
+
+`find_in_page` returns the lines of a page that hold given words or phrases,
+verbatim, with no model call; a table row comes with its column header line.
+`visit` summarizes a page, and `find_in_page` gives its exact figures.
 
 Company, market, and option-chain data are sourced through `yfinance`; option
 quotes are delayed and carry no Greeks, which the options tools compute.
