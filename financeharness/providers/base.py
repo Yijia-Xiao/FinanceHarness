@@ -84,11 +84,14 @@ class Provider(ABC):
         tools=None,
         max_tokens=None,
         on_delta=None,
+        tool_choice=None,
     ):
         """Issue one turn.
 
         Streams deltas via ``on_delta`` when given (else a single non-streaming
         call), and returns the assembled :class:`AssistantTurn`. Tool choice is
-        always the provider default (``auto``).
+        the provider default (``auto``) unless ``tool_choice`` is given; ``"none"``
+        keeps the tools in the prompt (so it shares the conversation's cached
+        prefix) while asking for a plain-text reply.
         """
         ...
