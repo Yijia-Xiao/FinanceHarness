@@ -12,6 +12,7 @@ deduped by URL.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 
@@ -69,3 +70,37 @@ class FetchCache:
     @property
     def citations(self):
         return list(self._citations)
+
+    def resolve_url(self, raw):
+        """The address the model meant by a `url` argument: (url, repair note or None).
+
+        Tool output numbers sources ("Source [7]: <url>"), and the model sometimes
+        passes the number ("<7>", "[7]", "7") or wraps the address in <...> or
+        quotes. A number maps to that source's URL when it exists; a placeholder
+        such as "<10-K URL>" raises, since no address was given.
+        """
+        from financeharness.runtime.tool_registry import ToolError
+
+        s = str(raw).strip()
+        m = re.fullmatch(r"[<\[(]?\s*(?:source\s*)?#?(\d{1,4})\s*[>\])]?", s, re.I)
+        if m:
+            n = int(m.group(1))
+            if 1 <= n <= len(self._citations):
+                url = self._citations[n - 1].url
+                return url, f"url: source number {s} read as source [{n}] ({url})"
+            raise ToolError(
+                f"'{s}' is not an address, and no source [{n}] has been read yet: give"
+                " the page's full URL (https://...)."
+            )
+        inner = s
+        while len(inner) > 1 and inner[0] + inner[-1] in ("<>", '""', "''", "``", "()", "[]"):
+            inner = inner[1:-1].strip()
+        if inner != s:
+            if re.fullmatch(r"https?://\S+", inner):
+                return inner, "url: <...> or quotes around the address removed"
+            if not re.search(r"\.\w", inner):
+                raise ToolError(
+                    f"'{s}' is a placeholder, not an address: give the document's full"
+                    " URL (https://...), e.g. a link from sec_filing_search."
+                )
+        return s, None

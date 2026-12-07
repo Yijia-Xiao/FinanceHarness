@@ -52,12 +52,15 @@ class ChatCompletionsProvider(Provider):
         tools=None,
         max_tokens=None,
         on_delta=None,
+        tool_choice=None,
     ):
         kwargs: dict[str, Any] = {
             "tools": tools,
             "max_tokens": max_tokens,
             "client": self.client,
         }
+        if tool_choice is not None:
+            kwargs["tool_choice"] = tool_choice
         if on_delta is None:
             cc = await complete(self.profile, messages, **kwargs)
         else:
